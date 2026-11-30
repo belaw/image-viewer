@@ -7,6 +7,7 @@ const settings = {
     maxScale: 500,
     moveSpeed: 20, // px per arrow key press
     menuHideDelay: 1000,
+    menuRevealDistance: 100, // px between the pointer and the menu at which the menu appears
 };
 
 /** @type {import("./view-utils.js").ViewParams} */
@@ -177,14 +178,42 @@ zoomInput.max = String(settings.maxScale * 100);
 zoomInput.addEventListener("change", () => zoomTo(windowCenter, zoomInput.valueAsNumber / 100));
 rotationInput.addEventListener("change", () => setImageRotation(rotationInput.valueAsNumber));
 
-// Show the menu while the pointer moves; hide it after a while unless it is hovered or focused.
+// Show the menu while the pointer is near it; hide it shortly after the pointer moves away.
 let menuHideTimer = 0;
-window.addEventListener("pointermove", () => {
-    menuElm.hidden = false;
+
+function isMenuVisible() {
+    return !menuElm.classList.contains("menu-hidden");
+}
+
+function setMenuVisible(visible) {
     clearTimeout(menuHideTimer);
-    if (!menuElm.matches(":hover, :focus-within"))
-        menuHideTimer = setTimeout(() => (menuElm.hidden = true), settings.menuHideDelay);
+    menuHideTimer = 0;
+    menuElm.classList.toggle("menu-hidden", !visible);
+}
+
+function hideMenuSoon() {
+    // Keep it open while an input is being edited (mouse clicks on buttons don't count, they don't show focus)
+    if (!isMenuVisible() || menuHideTimer || menuElm.matches(":has(:focus-visible)")) return;
+    menuHideTimer = setTimeout(() => setMenuVisible(false), settings.menuHideDelay);
+}
+
+/** Distance from a point to the menu's bounding box (0 when inside) */
+function distanceToMenu(x, y) {
+    const rect = menuElm.getBoundingClientRect();
+    const dx = Math.max(rect.left - x, 0, x - rect.right);
+    const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+    return Math.hypot(dx, dy);
+}
+
+window.addEventListener("pointermove", (evt) => {
+    if (!drag && distanceToMenu(evt.clientX, evt.clientY) <= settings.menuRevealDistance) setMenuVisible(true);
+    else hideMenuSoon();
 });
+document.documentElement.addEventListener("pointerleave", hideMenuSoon);
+menuElm.addEventListener("focusout", hideMenuSoon);
+
+// Show the menu briefly on startup so it can be discovered
+hideMenuSoon();
 
 // ---- Input ---------------------------------------------------------------------------------------------------
 
@@ -246,7 +275,7 @@ window.addEventListener("keydown", (evt) => {
         setImagePosition(x + dx * settings.moveSpeed, y + dy * settings.moveSpeed);
         evt.preventDefault();
     } else if (evt.key.toLowerCase() === "m") {
-        menuElm.hidden = !menuElm.hidden;
+        setMenuVisible(!isMenuVisible());
     }
 });
 

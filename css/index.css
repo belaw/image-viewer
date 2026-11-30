@@ -92,6 +92,15 @@ input {
     align-items: center;
     background: var(--background);
     opacity: 0.8;
+    transition:
+        opacity 0.2s,
+        visibility 0.2s;
+
+    /* Faded out rather than display: none, so its position can still be measured to reveal it on approach */
+    &.menu-hidden {
+        opacity: 0;
+        visibility: hidden;
+    }
 }
 
 .menu-item {
