@@ -1,0 +1,12 @@
+{
+    "typeAcquisition": {
+        "include": [
+            "chrome"
+        ]
+    },
+    "compilerOptions": {
+        "checkJs": true,
+        "target": "es2015"
+    },
+    "exclude": ["node_modules"]
+}

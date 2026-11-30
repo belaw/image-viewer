@@ -1,0 +1,15 @@
+{
+  "manifest_version": 2,
+  "name": "Open In Image Viewer",
+  "description": "AAAAAAAAAAAAAAAAAAAAAAAA",
+  "version": "1.0",
+  "permissions": [
+    "contextMenus",
+    "tabs"
+  ],
+  "background": {
+    "scripts": [
+      "main.js"
+    ]
+  }
+}

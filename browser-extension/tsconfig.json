@@ -1,0 +1,15 @@
+{
+    "exclude": ["node_modules"],
+    "compilerOptions": {
+        "allowJs": true,
+        "checkJs": true,
+        "outDir": "wtfff",
+        "types": [
+            "chrome"
+        ],
+        "target": "es2015"
+    },
+    "typeAcquisition": {
+        "enable": true
+    }
+}
