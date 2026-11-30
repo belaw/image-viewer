@@ -131,13 +131,30 @@ input {
 }
 
 .menu-number {
-    width: 5em;
-    height: var(--menu-height);
-    padding: 0 5px;
+    width: 7ch;
+    height: calc(var(--menu-height) - 16px);
+    margin-left: 4px;
+    padding: 0 4px;
     border: 1px solid var(--border);
+    border-radius: 3px;
     background-color: var(--background-light);
+    text-align: right;
+    appearance: textfield; /* no spinner buttons: the menu has +/- buttons and the wheel zooms the image */
+
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+        appearance: none;
+        margin: 0;
+    }
+
+    /* grow with the value instead of reserving space for the longest one */
+    @supports (field-sizing: content) {
+        field-sizing: content;
+        width: auto;
+        min-width: 4ch;
+    }
 }
 
 .menu-unit {
-    margin: 0 5pt;
+    margin: 0 8px 0 3px;
 }

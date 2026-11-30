@@ -1,1 +1,4 @@
-<?xml version="1.0" standalone="no"?><!-- Generator: Gravit.io --><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" style="isolation:isolate" width="32" height="32"><circle vector-effect="non-scaling-stroke" cx="0" cy="0" r="1" fill="none" transform="matrix(6,0,0,12,14.5,16.5)" stroke-width="2" stroke="rgb(208,208,208)"/><circle vector-effect="non-scaling-stroke" cx="0" cy="0" r="1" fill="none" transform="matrix(1.5,0,0,1.5,22,5)" stroke-width="1" stroke="rgb(208,208,208)"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#d0d0d0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="14" cy="17" rx="6" ry="11"/>
+    <circle cx="25" cy="6" r="2.5"/>
+</svg>
