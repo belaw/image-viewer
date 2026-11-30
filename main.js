@@ -4,12 +4,16 @@
 const {app, BrowserWindow} = require('electron');
 const path = require('path');
 const url = require('url');
+const {getImageUrl} = require('./image-url');
 
 // Keep a global reference of the window object, if you don't, the window will
 // be closed automatically when the JavaScript object is garbage collected.
 let win;
 
 function createWindow() {
+    // npm runs scripts from the package root; INIT_CWD is the directory `npm start` was invoked from
+    const cwd = (process.defaultApp && process.env.INIT_CWD) || process.cwd();
+
     // Create the browser window.
     win = new BrowserWindow({
         width: 800,
@@ -28,8 +32,7 @@ function createWindow() {
         protocol: 'file:',
         slashes: true,
         query: {
-            // When launched via the electron CLI (`electron . <image>`), argv[1] is the app path
-            image: process.argv[process.defaultApp ? 2 : 1]
+            image: getImageUrl(process.argv, process.defaultApp, cwd)
         }
     }));
 

@@ -21,6 +21,7 @@
     <img src="assets/loading.svg" id="image">
     <!--<div id="center"></div>-->
 </div>
+<script src="view-utils.js"></script>
 <script>
     const mainElm = document.getElementById("main");
     let imageElm = document.getElementById("image");
@@ -63,7 +64,8 @@
 
     populateMenu();
 
-    const imageUrl = queryParams['image'].split('%').join('%25');
+    // main.js passes an already-escaped file:// URL
+    const imageUrl = queryParams['image'] || '';
 
     const image = new Image();
     image.addEventListener("load", function () {
@@ -85,18 +87,19 @@
             fitImage();
         }
 
-        if (queryParams.hasOwnProperty("angle"))
-            setImageRotation(parseFloat(queryParams['angle']));
+        const angleParam = getNumberParam(queryParams, "angle");
+        const xParam = getNumberParam(queryParams, "x");
+        const yParam = getNumberParam(queryParams, "y");
+        const scaleParam = getNumberParam(queryParams, "scale");
 
-        if (queryParams.hasOwnProperty("x") && queryParams.hasOwnProperty("y"))
-            setImagePosition(parseFloat(queryParams['x']), parseFloat(queryParams['y']));
-        else if (queryParams.hasOwnProperty("x"))
-            setImagePosition(parseFloat(queryParams['x']), 0);
-        else if (queryParams.hasOwnProperty("y"))
-            setImagePosition(0, parseFloat(queryParams['y']));
+        if (angleParam !== null)
+            setImageRotation(angleParam);
 
-        if (queryParams.hasOwnProperty("scale"))
-            setScale(parseFloat(queryParams['scale']));
+        if (xParam !== null || yParam !== null)
+            setImagePosition(xParam ?? 0, yParam ?? 0);
+
+        if (scaleParam !== null)
+            setScale(scaleParam);
 
         if (queryParams.hasOwnProperty("nearestNeighbor"))
             if (queryParams['nearestNeighbor'] === "true") {
@@ -114,7 +117,7 @@
                 setOutline(false);
             }
 
-        document.title = viewParams.dimensions.x + "x" + viewParams.dimensions.y + " " + imageUrl.replace(/^.*[\\\/]/, '');
+        document.title = viewParams.dimensions.x + "x" + viewParams.dimensions.y + " " + getFileName(imageUrl);
         imageLoaded = true;
     });
     if (imageUrl)
@@ -216,54 +219,37 @@
         updateQueryParams();
     }
 
-    // Size of the axis-aligned bounding box of the image at scale 1 and its current rotation
-    function getRotatedBounds() {
-        const angleRad = viewParams.angle * (Math.PI / 180);
-        const s = Math.abs(Math.sin(angleRad));
-        const c = Math.abs(Math.cos(angleRad));
-        const w = viewParams.dimensions.x;
-        const h = viewParams.dimensions.y;
-        return {
-            x: w * c + h * s,
-            y: w * s + h * c
-        };
+    // Bounding box of the image at scale 1 and its current rotation
+    function getImageBounds() {
+        return getRotatedBounds(viewParams.dimensions.x, viewParams.dimensions.y, viewParams.angle);
     }
 
     function fitImage() {
-        const bounds = getRotatedBounds();
+        const bounds = getImageBounds();
         setScale(Math.min(window.innerWidth / bounds.x, window.innerHeight / bounds.y));
         centerImage();
     }
 
     function fitImageToWidth() {
-        setScale(window.innerWidth / getRotatedBounds().x);
+        setScale(window.innerWidth / getImageBounds().x);
         centerImage();
     }
 
     function fitImageToHeight() {
-        setScale(window.innerHeight / getRotatedBounds().y);
+        setScale(window.innerHeight / getImageBounds().y);
         centerImage();
     }
 
     function updateQueryParams() {
-        let queryString = "?image=" + encodeURIComponent(imageUrl);
-        if (viewParams.position.x !== defaultViewParams.position.x)
-            queryString += "&x=" + Math.round(viewParams.position.x).toString();
-        if (viewParams.position.y !== defaultViewParams.position.y)
-            queryString += "&y=" + Math.round(viewParams.position.y).toString();
-        if (viewParams.angle !== defaultViewParams.angle)
-            queryString += "&angle=" + viewParams.angle.toString();
-        if (viewParams.scale !== defaultViewParams.scale)
-            queryString += "&scale=" + viewParams.scale.toString();
-        if (viewParams.nearestNeighbor !== defaultViewParams.nearestNeighbor)
-            queryString += "&nearestNeighbor=" + viewParams.nearestNeighbor.toString();
-        if (viewParams.outline !== defaultViewParams.outline)
-            queryString += "&outline=" + viewParams.outline.toString();
         if (imageLoaded && !clickFlag)
-            history.replaceState(null, "", document.location.href.split('?')[0] + queryString);
+            history.replaceState(null, "", document.location.href.split('?')[0] + buildQueryString(imageUrl, viewParams, defaultViewParams));
     }
 
     function setImageRotation(angle) {
+        if (!isFinite(angle)) { // e.g. rotation input cleared
+            rotationElm.value = viewParams.angle;
+            return;
+        }
         const oldAngle = viewParams.angle;
         viewParams.angle = angle;
         imageElm.style.transform = "translate(-50%, -50%) rotate(" + viewParams.angle + "deg)";
@@ -311,6 +297,7 @@
     }
 
     function setScale(newScale) {
+        newScale = clampScale(newScale, settings.minScale, settings.maxScale);
         viewParams.scale = newScale;
         updateStatus();
         setImageSize(viewParams.dimensions.x * newScale, viewParams.dimensions.y * newScale);
@@ -325,12 +312,7 @@
             origin.y -= windowCenter.y;
         }
 
-        let newScale = viewParams.scale / settings.zoomStep;
-
-        if (newScale < settings.minScale)
-            newScale = settings.minScale;
-
-        zoomTo(origin, newScale);
+        zoomTo(origin, viewParams.scale / settings.zoomStep);
     }
 
     function zoomIn(origin) {
@@ -341,15 +323,15 @@
             origin.y -= windowCenter.y;
         }
 
-        let newScale = viewParams.scale * settings.zoomStep;
-
-        if (newScale > settings.maxScale)
-            newScale = settings.maxScale;
-
-        zoomTo(origin, newScale);
+        zoomTo(origin, viewParams.scale * settings.zoomStep);
     }
 
     function zoomTo(coordinates, newScale) {
+        if (!isFinite(newScale)) { // e.g. zoom input cleared
+            updateStatus();
+            return;
+        }
+        newScale = clampScale(newScale, settings.minScale, settings.maxScale);
         let zoomAmount = newScale / viewParams.scale;
 
         const distanceFromImageCenter = {
@@ -461,20 +443,6 @@
             menuElm.style.display = menuElm.style.display === "none" ? "block" : "none";
         }
     });
-
-    function getQueryParams(qs) {
-        qs = qs.split('+').join(' ');
-
-        let params = {},
-            tokens,
-            re = /[?&]?([^=]+)=([^&]*)/g;
-
-        while (tokens = re.exec(qs)) {
-            params[decodeURIComponent(tokens[1])] = decodeURIComponent(tokens[2]);
-        }
-
-        return params;
-    }
 
     function createMenuButton(image, parent, onclick) {
         let button = createElement("button", parent, "menu-item menu-item-button");

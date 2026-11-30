@@ -3,7 +3,8 @@
   "main": "main.js",
   "version": "0.0.1",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test"
   },
   "dependencies": {
     "electron": "^18.3.7"
