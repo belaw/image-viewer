@@ -390,6 +390,10 @@
     }
 
     mainElm.addEventListener("mousedown", function (evt) {
+        if (evt.button !== 0)
+            return;
+        // Prevent the browser's native image drag, which swallows the mouseup and leaves clickFlag stuck
+        evt.preventDefault();
         if (evt.target.parentNode !== menuElm || evt.target !== menuElm) {
             clickFlag = true;
             lastClickPosition.x = evt.x;
@@ -421,6 +425,11 @@
         if (!mouseIsOverMenu)
             lastMenuTimeout = setTimeout(hideMenu, 1000);
         evt.preventDefault();
+        // Safety net: if the mouseup was missed (e.g. released outside the window), stop dragging
+        if (clickFlag && !(evt.buttons & 1)) {
+            clickFlag = false;
+            updateQueryParams();
+        }
         if (clickFlag) {
             const deltaMouse = {
                 x: (evt.x - lastClickPosition.x),
