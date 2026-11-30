@@ -2,6 +2,9 @@
   "name": "image-viewer",
   "main": "main.js",
   "version": "0.0.1",
+  "scripts": {
+    "start": "electron ."
+  },
   "dependencies": {
     "electron": "^4.1.4"
   },

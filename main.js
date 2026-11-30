@@ -28,7 +28,8 @@ function createWindow() {
         protocol: 'file:',
         slashes: true,
         query: {
-            image: process.argv[1]
+            // When launched via the electron CLI (`electron . <image>`), argv[1] is the app path
+            image: process.argv[process.defaultApp ? 2 : 1]
         }
     }));
 
