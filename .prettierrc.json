@@ -1,0 +1,10 @@
+{
+    "printWidth": 120,
+    "tabWidth": 4,
+    "overrides": [
+        {
+            "files": ["package.json", "package-lock.json", "*.yml", "*.md"],
+            "options": { "tabWidth": 2 }
+        }
+    ]
+}

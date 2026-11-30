@@ -1,0 +1,318 @@
+import { buildQueryString, clampScale, getFileName, getNumberParam, getRotatedBounds } from "./view-utils.js";
+
+const settings = {
+    zoomStep: 1.1, // per wheel notch / zoom button press
+    rotationStep: 15,
+    minScale: 0.01,
+    maxScale: 500,
+    moveSpeed: 20, // px per arrow key press
+    menuHideDelay: 1000,
+};
+
+/** @type {import("./view-utils.js").ViewParams} */
+const defaultViewParams = {
+    position: { x: 0, y: 0 },
+    dimensions: { x: 100, y: 100 },
+    angle: 0,
+    scale: 1,
+    nearestNeighbor: false,
+    outline: false,
+};
+
+const viewParams = structuredClone(defaultViewParams);
+
+const mainElm = /** @type {HTMLElement} */ (document.getElementById("main"));
+const imageElm = /** @type {HTMLImageElement} */ (document.getElementById("image"));
+const messageElm = /** @type {HTMLElement} */ (document.getElementById("message"));
+const menuElm = /** @type {HTMLElement} */ (document.getElementById("menu"));
+const zoomInput = /** @type {HTMLInputElement} */ (document.getElementById("zoom"));
+const rotationInput = /** @type {HTMLInputElement} */ (document.getElementById("rotation"));
+const nearestNeighborButton = /** @type {HTMLButtonElement} */ (document.getElementById("nearest-neighbor"));
+const outlineButton = /** @type {HTMLButtonElement} */ (document.getElementById("outline"));
+
+const queryParams = new URLSearchParams(location.search);
+const imageUrl = queryParams.get("image") ?? "";
+
+let imageLoaded = false;
+
+/** @type {{pointerId: number, startX: number, startY: number, startPosition: {x: number, y: number}} | null} */
+let drag = null;
+
+// ---- View state ----------------------------------------------------------------------------------------------
+
+function updateQueryParams() {
+    // Don't spam the history API while dragging; the URL is updated once the drag ends.
+    if (imageLoaded && !drag) history.replaceState(null, "", buildQueryString(imageUrl, viewParams, defaultViewParams));
+}
+
+function setImagePosition(x, y) {
+    viewParams.position = { x, y };
+    imageElm.style.setProperty("--x", `${x}px`);
+    imageElm.style.setProperty("--y", `${y}px`);
+    updateQueryParams();
+}
+
+function setScale(newScale) {
+    newScale = clampScale(newScale, settings.minScale, settings.maxScale);
+    viewParams.scale = newScale;
+    zoomInput.value = (newScale * 100).toFixed();
+    imageElm.style.width = `${viewParams.dimensions.x * newScale}px`;
+    imageElm.style.height = `${viewParams.dimensions.y * newScale}px`;
+    updateQueryParams();
+}
+
+/** Rotates the image around the window center. */
+function setImageRotation(angle) {
+    if (!Number.isFinite(angle)) {
+        // e.g. rotation input cleared
+        rotationInput.value = String(viewParams.angle);
+        return;
+    }
+    const angleDeltaRad = (angle - viewParams.angle) * (Math.PI / 180);
+    viewParams.angle = angle;
+    imageElm.style.setProperty("--angle", `${angle}deg`);
+    rotationInput.value = String(angle);
+    const s = Math.sin(angleDeltaRad);
+    const c = Math.cos(angleDeltaRad);
+    const { x, y } = viewParams.position;
+    setImagePosition(x * c - y * s, x * s + y * c);
+}
+
+/**
+ * Zooms so that the point `origin` (relative to the window center) stays in place.
+ *
+ * @param {{x: number, y: number}} origin
+ * @param {number} newScale
+ */
+function zoomTo(origin, newScale) {
+    if (!Number.isFinite(newScale)) {
+        // e.g. zoom input cleared
+        zoomInput.value = (viewParams.scale * 100).toFixed();
+        return;
+    }
+    newScale = clampScale(newScale, settings.minScale, settings.maxScale);
+    const zoomAmount = newScale / viewParams.scale;
+    const { x, y } = viewParams.position;
+    setScale(newScale);
+    setImagePosition(origin.x - (origin.x - x) * zoomAmount, origin.y - (origin.y - y) * zoomAmount);
+}
+
+const windowCenter = { x: 0, y: 0 };
+
+function zoomBy(factor, origin = windowCenter) {
+    zoomTo(origin, viewParams.scale * factor);
+}
+
+function setNearestNeighbor(value) {
+    viewParams.nearestNeighbor = value;
+    imageElm.classList.toggle("pixelated", value);
+    nearestNeighborButton.setAttribute("aria-pressed", String(value));
+    updateQueryParams();
+}
+
+function setOutline(value) {
+    viewParams.outline = value;
+    imageElm.classList.toggle("outlined", value);
+    outlineButton.setAttribute("aria-pressed", String(value));
+    updateQueryParams();
+}
+
+/** Bounding box of the image at scale 1 and its current rotation */
+function getImageBounds() {
+    return getRotatedBounds(viewParams.dimensions.x, viewParams.dimensions.y, viewParams.angle);
+}
+
+function fitImage() {
+    const bounds = getImageBounds();
+    setScale(Math.min(innerWidth / bounds.x, innerHeight / bounds.y));
+    setImagePosition(0, 0);
+}
+
+function fitImageToWidth() {
+    setScale(innerWidth / getImageBounds().x);
+    setImagePosition(0, 0);
+}
+
+function fitImageToHeight() {
+    setScale(innerHeight / getImageBounds().y);
+    setImagePosition(0, 0);
+}
+
+async function toggleFullscreen() {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+}
+
+/** Converts client coordinates to coordinates relative to the window center */
+function fromClient(clientX, clientY) {
+    return { x: clientX - innerWidth / 2, y: clientY - innerHeight / 2 };
+}
+
+// ---- Menu ----------------------------------------------------------------------------------------------------
+
+/** @type {Record<string, () => unknown>} */
+const actions = {
+    "full-screen": toggleFullscreen,
+    "nearest-neighbor": () => setNearestNeighbor(!viewParams.nearestNeighbor),
+    outline: () => setOutline(!viewParams.outline),
+    "original-size": () => zoomTo(windowCenter, 1),
+    "fit-width": fitImageToWidth,
+    "fit-height": fitImageToHeight,
+    "center-horizontally": () => setImagePosition(0, viewParams.position.y),
+    "center-vertically": () => setImagePosition(viewParams.position.x, 0),
+    "rotate-ccw": () => setImageRotation(viewParams.angle - settings.rotationStep),
+    "rotate-0": () => setImageRotation(0),
+    "rotate-cw": () => setImageRotation(viewParams.angle + settings.rotationStep),
+    "zoom-out": () => zoomBy(1 / settings.zoomStep),
+    "zoom-in": () => zoomBy(settings.zoomStep),
+};
+
+menuElm.addEventListener("click", (evt) => {
+    const button = /** @type {Element} */ (evt.target).closest("button[data-action]");
+    if (button instanceof HTMLButtonElement && button.dataset.action) actions[button.dataset.action]?.();
+});
+
+zoomInput.min = String(settings.minScale * 100);
+zoomInput.max = String(settings.maxScale * 100);
+zoomInput.addEventListener("change", () => zoomTo(windowCenter, zoomInput.valueAsNumber / 100));
+rotationInput.addEventListener("change", () => setImageRotation(rotationInput.valueAsNumber));
+
+// Show the menu while the pointer moves; hide it after a while unless it is hovered or focused.
+let menuHideTimer = 0;
+window.addEventListener("pointermove", () => {
+    menuElm.hidden = false;
+    clearTimeout(menuHideTimer);
+    if (!menuElm.matches(":hover, :focus-within"))
+        menuHideTimer = setTimeout(() => (menuElm.hidden = true), settings.menuHideDelay);
+});
+
+// ---- Input ---------------------------------------------------------------------------------------------------
+
+mainElm.addEventListener("pointerdown", (evt) => {
+    if (evt.button !== 0) return;
+    // Capturing the pointer guarantees we get the matching pointerup, even outside the window.
+    mainElm.setPointerCapture(evt.pointerId);
+    drag = {
+        pointerId: evt.pointerId,
+        startX: evt.clientX,
+        startY: evt.clientY,
+        startPosition: { ...viewParams.position },
+    };
+    mainElm.classList.add("dragging");
+});
+
+mainElm.addEventListener("pointermove", (evt) => {
+    if (drag?.pointerId !== evt.pointerId) return;
+    setImagePosition(
+        drag.startPosition.x + evt.clientX - drag.startX,
+        drag.startPosition.y + evt.clientY - drag.startY,
+    );
+});
+
+// Fired after pointerup / pointercancel release the capture
+mainElm.addEventListener("lostpointercapture", (evt) => {
+    if (drag?.pointerId !== evt.pointerId) return;
+    drag = null;
+    mainElm.classList.remove("dragging");
+    updateQueryParams();
+});
+
+window.addEventListener(
+    "wheel",
+    (evt) => {
+        evt.preventDefault();
+        // Normalize to pixels: a mouse wheel notch is ~100px, or 3 lines (Firefox)
+        const pixels = evt.deltaMode === WheelEvent.DOM_DELTA_LINE ? evt.deltaY * 33 : evt.deltaY;
+        if (pixels === 0) return; // horizontal scroll
+        zoomBy(settings.zoomStep ** (-pixels / 100), fromClient(evt.clientX, evt.clientY));
+    },
+    { passive: false },
+);
+
+/** @type {Record<string, [number, number]>} */
+const arrowKeyMoves = {
+    ArrowLeft: [1, 0],
+    ArrowUp: [0, 1],
+    ArrowRight: [-1, 0],
+    ArrowDown: [0, -1],
+};
+
+window.addEventListener("keydown", (evt) => {
+    if (evt.target instanceof HTMLInputElement || evt.ctrlKey || evt.altKey || evt.metaKey) return;
+
+    if (Object.hasOwn(arrowKeyMoves, evt.key)) {
+        const [dx, dy] = arrowKeyMoves[evt.key];
+        const { x, y } = viewParams.position;
+        setImagePosition(x + dx * settings.moveSpeed, y + dy * settings.moveSpeed);
+        evt.preventDefault();
+    } else if (evt.key.toLowerCase() === "m") {
+        menuElm.hidden = !menuElm.hidden;
+    }
+});
+
+// ---- Loading -------------------------------------------------------------------------------------------------
+
+function showMessage(text) {
+    imageElm.hidden = true;
+    messageElm.textContent = text;
+    messageElm.hidden = false;
+}
+
+/** @param {string} src */
+function preloadImage(src) {
+    return new Promise((resolve, reject) => {
+        const image = new Image();
+        image.addEventListener("load", () => resolve(image));
+        image.addEventListener("error", () => reject(new Error(`Could not load ${src}`)));
+        image.src = src;
+    });
+}
+
+/** Applies the view state stored in the URL (see buildQueryString), or fits the image if there is none. */
+function applyQueryParams() {
+    const viewParamNames = ["x", "y", "angle", "scale", "nearestNeighbor", "outline"];
+    if (!viewParamNames.some((name) => queryParams.has(name))) {
+        fitImage();
+        return;
+    }
+
+    const angle = getNumberParam(queryParams, "angle");
+    const x = getNumberParam(queryParams, "x");
+    const y = getNumberParam(queryParams, "y");
+    const scale = getNumberParam(queryParams, "scale");
+
+    if (angle !== null) setImageRotation(angle);
+    if (x !== null || y !== null) setImagePosition(x ?? 0, y ?? 0);
+    if (scale !== null) setScale(scale);
+    if (queryParams.has("nearestNeighbor")) setNearestNeighbor(queryParams.get("nearestNeighbor") === "true");
+    if (queryParams.has("outline")) setOutline(queryParams.get("outline") === "true");
+}
+
+async function loadImage() {
+    if (!imageUrl) {
+        showMessage("No image given. Open one with ?image=<url>");
+        return;
+    }
+
+    const fileName = getFileName(imageUrl);
+    let image;
+    try {
+        image = await preloadImage(imageUrl);
+    } catch {
+        document.title = `Image Viewer - failed to load ${fileName}`;
+        showMessage(`Could not load ${fileName}`);
+        return;
+    }
+
+    imageElm.src = image.src;
+    imageElm.classList.remove("loading");
+    viewParams.dimensions = { x: image.naturalWidth, y: image.naturalHeight };
+    setScale(defaultViewParams.scale);
+    setImagePosition(defaultViewParams.position.x, defaultViewParams.position.y);
+    applyQueryParams();
+
+    document.title = `${viewParams.dimensions.x}x${viewParams.dimensions.y} ${fileName}`;
+    imageLoaded = true;
+}
+
+loadImage();

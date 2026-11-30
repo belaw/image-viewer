@@ -1,499 +1,90 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Image Viewer</title>
-    <style>
-        #image {
-            position: absolute;
-            z-index: -1;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-        }
-    </style>
-    <link rel="stylesheet" href="css/normalize.css">
-    <link rel="stylesheet" href="css/index.css">
-</head>
-<body>
-<div class="floating-menu" id="menu"></div>
-<div id="main">
-    <img src="assets/loading.svg" id="image">
-    <!--<div id="center"></div>-->
-</div>
-<script src="view-utils.js"></script>
-<script>
-    const mainElm = document.getElementById("main");
-    let imageElm = document.getElementById("image");
-    const menuElm = document.getElementById("menu");
-
-    let zoomElm, rotationElm, nearestNeighborElm, outlineElm;
-
-    let lastPosition = {x: 0, y: 0};
-    let windowCenter = {x: 0, y: 0};
-
-    const defaultViewParams = {
-        position: {x: 0, y: 0},
-        dimensions: {x: 100, y: 100},
-        angle: 0,
-        scale: 1,
-        nearestNeighbor: false,
-        outline: false
-    };
-
-    let viewParams = {
-        position: {x: defaultViewParams.position.x, y: defaultViewParams.position.y},
-        dimensions: {x: defaultViewParams.dimensions.x, y: defaultViewParams.dimensions.y},
-        angle: defaultViewParams.angle,
-        scale: defaultViewParams.scale,
-        nearestNeighbor: defaultViewParams.nearestNeighbor,
-        outline: defaultViewParams.outline
-    };
-
-    const settings = {
-        zoomStep: 1.1,
-        rotationStep: 15,
-        minScale: 0.01,
-        maxScale: 500
-    };
-
-    const queryParams = getQueryParams(document.location.search);
-    let clickFlag = false;
-    let lastClickPosition = {x: 0, y: 0};
-    let imageLoaded = false;
-
-    populateMenu();
-
-    // main.js passes an already-escaped file:// URL
-    const imageUrl = queryParams['image'] || '';
-
-    const image = new Image();
-    image.addEventListener("load", function () {
-        imageElm.src = imageUrl;
-        viewParams.dimensions.x = imageElm.naturalWidth;
-        viewParams.dimensions.y = imageElm.naturalHeight;
-        updateScreenCenter();
-        setScale(defaultViewParams.scale);
-        setImagePosition(defaultViewParams.position.x, defaultViewParams.position.y);
-        if (
-            !queryParams.hasOwnProperty("x") &&
-            !queryParams.hasOwnProperty("y") &&
-            !queryParams.hasOwnProperty("angle") &&
-            !queryParams.hasOwnProperty("scale") &&
-            !queryParams.hasOwnProperty("nearestNeighbor") &&
-            !queryParams.hasOwnProperty("outline")
-        ) {
-            centerImage();
-            fitImage();
-        }
-
-        const angleParam = getNumberParam(queryParams, "angle");
-        const xParam = getNumberParam(queryParams, "x");
-        const yParam = getNumberParam(queryParams, "y");
-        const scaleParam = getNumberParam(queryParams, "scale");
-
-        if (angleParam !== null)
-            setImageRotation(angleParam);
-
-        if (xParam !== null || yParam !== null)
-            setImagePosition(xParam ?? 0, yParam ?? 0);
-
-        if (scaleParam !== null)
-            setScale(scaleParam);
-
-        if (queryParams.hasOwnProperty("nearestNeighbor"))
-            if (queryParams['nearestNeighbor'] === "true") {
-                setNearestNeighbor(true);
-                nearestNeighborElm.checked = true;
-            } else {
-                setNearestNeighbor(false);
-            }
-
-        if (queryParams.hasOwnProperty("outline"))
-            if (queryParams['outline'] === "true") {
-                setOutline(true);
-                outlineElm.checked = true;
-            } else {
-                setOutline(false);
-            }
-
-        document.title = viewParams.dimensions.x + "x" + viewParams.dimensions.y + " " + getFileName(imageUrl);
-        imageLoaded = true;
-    });
-    if (imageUrl)
-        image.src = imageUrl;
-
-    viewParams.dimensions.x = imageElm.naturalWidth;
-    viewParams.dimensions.y = imageElm.naturalHeight;
-    updateScreenCenter();
-    centerImage();
-    originalSize();
-
-    function populateMenu() {
-        createMenuButton("full-screen", menuElm, function () {
-            if (!document.webkitFullscreenElement) {
-                document.documentElement.webkitRequestFullscreen();
-            } else {
-                if (document.webkitExitFullscreen) {
-                    document.webkitExitFullscreen();
-                }
-            }
-        });
-        nearestNeighborElm = createMenuToggleButton("pixelated", menuElm, "nearestNeighbor", function (evt) {
-            setNearestNeighbor(evt.target['checked']);
-        });
-        outlineElm = createMenuToggleButton("outline", menuElm, "outline", function (evt) {
-            setOutline(evt.target['checked']);
-        });
-        createMenuSpacer(menuElm);
-        createMenuButton("1-1", menuElm, function () {
-            originalSize();
-        });
-        createMenuButton("fit-width", menuElm, function () {
-            fitImageToWidth();
-        });
-        createMenuButton("fit-height", menuElm, function () {
-            fitImageToHeight();
-        });
-        createMenuSpacer(menuElm);
-        createMenuButton("center-horizontally", menuElm, function () {
-            centerImage(true);
-        });
-        createMenuButton("center-vertically", menuElm, function () {
-            centerImage(false, true);
-        });
-        createMenuSpacer(menuElm);
-        createMenuButton("rotate-ccw", menuElm, function () {
-            setImageRotation(viewParams.angle - settings.rotationStep);
-        });
-        createMenuButton("rotate-0", menuElm, function () {
-            resetRotation();
-        });
-        createMenuButton("rotate-cw", menuElm, function () {
-            setImageRotation(viewParams.angle + settings.rotationStep);
-        });
-        rotationElm = createMenuNumberInput(menuElm, "°", null, null, 0, function () {
-            setImageRotation(parseFloat(rotationElm.value));
-        });
-        createMenuSpacer(menuElm);
-        createMenuButton("zoom-out", menuElm, function () {
-            zoomOut();
-        });
-        createMenuButton("zoom-in", menuElm, function () {
-            zoomIn();
-        });
-        zoomElm = createMenuNumberInput(menuElm, "%", settings.minScale * 100, settings.maxScale * 100, 100, function () {
-            zoomTo({x: 0, y: 0}, parseFloat(this.value) / 100);
-        });
-    }
-
-    window.addEventListener("resize", function () {
-        updateScreenCenter();
-    });
-
-    function updateScreenCenter() {
-        windowCenter.x = window.innerWidth / 2;
-        windowCenter.y = window.innerHeight / 2;
-        setImagePosition(viewParams.position.x, viewParams.position.y);
-    }
-
-    function setNearestNeighbor(value) {
-        if (value) {
-            imageElm.style.imageRendering = "pixelated";
-            viewParams.nearestNeighbor = true;
-        } else {
-            imageElm.style.imageRendering = "auto";
-            viewParams.nearestNeighbor = false;
-        }
-        updateQueryParams();
-    }
-
-    function setOutline(value) {
-        if (value) {
-            imageElm.style.border = "dashed 2px #d0d0d0";
-            viewParams.outline = true;
-        } else {
-            imageElm.style.border = "0";
-            viewParams.outline = false;
-        }
-        updateQueryParams();
-    }
-
-    // Bounding box of the image at scale 1 and its current rotation
-    function getImageBounds() {
-        return getRotatedBounds(viewParams.dimensions.x, viewParams.dimensions.y, viewParams.angle);
-    }
-
-    function fitImage() {
-        const bounds = getImageBounds();
-        setScale(Math.min(window.innerWidth / bounds.x, window.innerHeight / bounds.y));
-        centerImage();
-    }
-
-    function fitImageToWidth() {
-        setScale(window.innerWidth / getImageBounds().x);
-        centerImage();
-    }
-
-    function fitImageToHeight() {
-        setScale(window.innerHeight / getImageBounds().y);
-        centerImage();
-    }
-
-    function updateQueryParams() {
-        if (imageLoaded && !clickFlag)
-            history.replaceState(null, "", document.location.href.split('?')[0] + buildQueryString(imageUrl, viewParams, defaultViewParams));
-    }
-
-    function setImageRotation(angle) {
-        if (!isFinite(angle)) { // e.g. rotation input cleared
-            rotationElm.value = viewParams.angle;
-            return;
-        }
-        const oldAngle = viewParams.angle;
-        viewParams.angle = angle;
-        imageElm.style.transform = "translate(-50%, -50%) rotate(" + viewParams.angle + "deg)";
-        rotationElm.value = viewParams.angle;
-        const angleDeltaRad = (angle - oldAngle) * (Math.PI / 180);
-        const s = Math.sin(angleDeltaRad);
-        const c = Math.cos(angleDeltaRad);
-        setImagePosition(
-            viewParams.position.x * c - viewParams.position.y * s,
-            viewParams.position.x * s + viewParams.position.y * c
-        );
-        updateQueryParams();
-    }
-
-    function updateStatus() {
-        zoomElm.value = (viewParams.scale * 100).toFixed();
-    }
-
-    function centerImage(h, v) {
-        if (h)
-            setImagePosition(0, viewParams.position.y);
-        else if (v)
-            setImagePosition(viewParams.position.x, 0);
-        else
-            setImagePosition(0, 0);
-    }
-
-    function setImageSize(w, h) {
-        imageElm.width = w;
-        imageElm.height = h;
-    }
-
-    window.addEventListener("mousewheel", function (evt) {
-        evt.preventDefault();
-
-        if (evt.deltaY < 0) {
-            zoomIn({x: evt.x, y: evt.y});
-        } else {
-            zoomOut({x: evt.x, y: evt.y});
-        }
-    });
-
-    function resetRotation() {
-        setImageRotation(0);
-    }
-
-    function setScale(newScale) {
-        newScale = clampScale(newScale, settings.minScale, settings.maxScale);
-        viewParams.scale = newScale;
-        updateStatus();
-        setImageSize(viewParams.dimensions.x * newScale, viewParams.dimensions.y * newScale);
-        updateQueryParams();
-    }
-
-    function zoomOut(origin) {
-        if (!origin) {
-            origin = {x: 0, y: 0};
-        } else {
-            origin.x -= windowCenter.x;
-            origin.y -= windowCenter.y;
-        }
-
-        zoomTo(origin, viewParams.scale / settings.zoomStep);
-    }
-
-    function zoomIn(origin) {
-        if (!origin) {
-            origin = {x: 0, y: 0};
-        } else {
-            origin.x -= windowCenter.x;
-            origin.y -= windowCenter.y;
-        }
-
-        zoomTo(origin, viewParams.scale * settings.zoomStep);
-    }
-
-    function zoomTo(coordinates, newScale) {
-        if (!isFinite(newScale)) { // e.g. zoom input cleared
-            updateStatus();
-            return;
-        }
-        newScale = clampScale(newScale, settings.minScale, settings.maxScale);
-        let zoomAmount = newScale / viewParams.scale;
-
-        const distanceFromImageCenter = {
-            x: coordinates.x - viewParams.position.x,
-            y: coordinates.y - viewParams.position.y
-        };
-
-        const originRectifier = {
-            x: distanceFromImageCenter.x - distanceFromImageCenter.x * zoomAmount,
-            y: distanceFromImageCenter.y - distanceFromImageCenter.y * zoomAmount
-        };
-
-        setScale(newScale);
-        setImagePosition(
-            viewParams.position.x + originRectifier.x,
-            viewParams.position.y + originRectifier.y
-        );
-    }
-
-    function originalSize() {
-        zoomTo({x: 0, y: 0}, 1);
-    }
-
-    function setImagePosition(x, y) {
-        viewParams.position.x = x;
-        viewParams.position.y = y;
-        imageElm.style.left = windowCenter.x + x + "px";
-        imageElm.style.top = windowCenter.y + y + "px";
-        updateQueryParams();
-    }
-
-    function hideMenu() {
-        menuElm.style.display = "none";
-    }
-
-    function showMenu() {
-        menuElm.style.display = "block";
-    }
-
-    mainElm.addEventListener("mousedown", function (evt) {
-        if (evt.button !== 0)
-            return;
-        // Prevent the browser's native image drag, which swallows the mouseup and leaves clickFlag stuck
-        evt.preventDefault();
-        if (evt.target.parentNode !== menuElm || evt.target !== menuElm) {
-            clickFlag = true;
-            lastClickPosition.x = evt.x;
-            lastClickPosition.y = evt.y;
-            lastPosition.x = viewParams.position.x;
-            lastPosition.y = viewParams.position.y;
-        }
-    });
-
-    window.addEventListener("mouseup", function (evt) {
-        clickFlag = false;
-        updateQueryParams();
-    });
-
-    let lastMenuTimeout = null;
-    let mouseIsOverMenu = false;
-
-    menuElm.addEventListener("mouseover", () => {
-        mouseIsOverMenu = true;
-    });
-
-    menuElm.addEventListener("mouseout", () => {
-        mouseIsOverMenu = false;
-    });
-
-    window.addEventListener("mousemove", function (evt) {
-        clearTimeout(lastMenuTimeout);
-        showMenu();
-        if (!mouseIsOverMenu)
-            lastMenuTimeout = setTimeout(hideMenu, 1000);
-        evt.preventDefault();
-        // Safety net: if the mouseup was missed (e.g. released outside the window), stop dragging
-        if (clickFlag && !(evt.buttons & 1)) {
-            clickFlag = false;
-            updateQueryParams();
-        }
-        if (clickFlag) {
-            const deltaMouse = {
-                x: (evt.x - lastClickPosition.x),
-                y: (evt.y - lastClickPosition.y)
-            };
-            setImagePosition(lastPosition.x + deltaMouse.x, lastPosition.y + deltaMouse.y);
-        }
-    });
-
-    const moveSpeed = 20;
-
-    window.addEventListener("keydown", function (evt) {
-        if (evt.target.tagName !== "INPUT") {
-            if (evt.keyCode === 37) { // left
-                setImagePosition(viewParams.position.x + moveSpeed, viewParams.position.y);
-            }
-            if (evt.keyCode === 38) { // up
-                setImagePosition(viewParams.position.x, viewParams.position.y + moveSpeed);
-            }
-            if (evt.keyCode === 39) { // right
-                setImagePosition(viewParams.position.x - moveSpeed, viewParams.position.y);
-            }
-            if (evt.keyCode === 40) { // down
-                setImagePosition(viewParams.position.x, viewParams.position.y - moveSpeed);
-            }
-        }
-
-        if (evt.keyCode === 77) { // m
-            menuElm.style.display = menuElm.style.display === "none" ? "block" : "none";
-        }
-    });
-
-    function createMenuButton(image, parent, onclick) {
-        let button = createElement("button", parent, "menu-item menu-item-button");
-        button.dataset.image = image;
-        if (onclick)
-            button.addEventListener("click", onclick)
-        return button;
-    }
-
-    function createMenuToggleButton(image, parent, id, onchange) {
-        let button = createElement("input", parent, "menu-item menu-item-toggle-button", id);
-        button.type = "checkbox";
-        button.dataset.image = image;
-        let label = createElement("label", parent);
-        label.htmlFor = id;
-        if (onchange)
-            button.addEventListener("change", onchange);
-        return button;
-    }
-
-    function createMenuNumberInput(parent, unit, min, max, value, onchange, id) {
-        let input = createElement("input", parent, "menu-item menu-item-number-input", id);
-        if (unit) {
-            let unitElm = createElement("span", parent);
-            unitElm.innerText = unit;
-            unitElm.className = "menu-item-label"
-        }
-        input.type = "number";
-        input.min = min;
-        input.max = max;
-        input.value = value;
-        input.contentEditable = true;
-        if (onchange)
-            input.addEventListener("change", onchange);
-        return input;
-    }
-
-    function createMenuSpacer(parent) {
-        return createElement("span", parent, "menu-item menu-item-spacer");
-    }
-
-    function createElement(tag, parent, className, id) {
-        let element = document.createElement(tag);
-        if (id)
-            element.id = id;
-        if (className)
-            element.className = className;
-        if (parent)
-            parent.appendChild(element);
-        return element;
-    }
-</script>
-</body>
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'self'; script-src 'self'; img-src * data: blob: file:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com"
+        />
+        <title>Image Viewer</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans&display=swap" />
+        <link rel="stylesheet" href="css/index.css" />
+        <script type="module" src="src/app.js"></script>
+    </head>
+    <body>
+        <nav class="floating-menu" id="menu" aria-label="View controls">
+            <button type="button" class="menu-item" data-action="full-screen" title="Full screen">
+                <img src="assets/full-screen.svg" alt="Full screen" />
+            </button>
+            <button
+                type="button"
+                class="menu-item"
+                id="nearest-neighbor"
+                data-action="nearest-neighbor"
+                aria-pressed="false"
+                title="Pixelated (nearest neighbor)"
+            >
+                <img src="assets/pixelated.svg" alt="Pixelated" />
+            </button>
+            <button
+                type="button"
+                class="menu-item"
+                id="outline"
+                data-action="outline"
+                aria-pressed="false"
+                title="Show image outline"
+            >
+                <img src="assets/outline.svg" alt="Outline" />
+            </button>
+            <span class="menu-separator" aria-hidden="true"></span>
+            <button type="button" class="menu-item" data-action="original-size" title="Original size (1:1)">
+                <img src="assets/1-1.svg" alt="Original size" />
+            </button>
+            <button type="button" class="menu-item" data-action="fit-width" title="Fit to width">
+                <img src="assets/fit-width.svg" alt="Fit to width" />
+            </button>
+            <button type="button" class="menu-item" data-action="fit-height" title="Fit to height">
+                <img src="assets/fit-height.svg" alt="Fit to height" />
+            </button>
+            <span class="menu-separator" aria-hidden="true"></span>
+            <button type="button" class="menu-item" data-action="center-horizontally" title="Center horizontally">
+                <img src="assets/center-horizontally.svg" alt="Center horizontally" />
+            </button>
+            <button type="button" class="menu-item" data-action="center-vertically" title="Center vertically">
+                <img src="assets/center-vertically.svg" alt="Center vertically" />
+            </button>
+            <span class="menu-separator" aria-hidden="true"></span>
+            <button type="button" class="menu-item" data-action="rotate-ccw" title="Rotate counterclockwise">
+                <img src="assets/rotate-ccw.svg" alt="Rotate counterclockwise" />
+            </button>
+            <button type="button" class="menu-item" data-action="rotate-0" title="Reset rotation">
+                <img src="assets/rotate-0.svg" alt="Reset rotation" />
+            </button>
+            <button type="button" class="menu-item" data-action="rotate-cw" title="Rotate clockwise">
+                <img src="assets/rotate-cw.svg" alt="Rotate clockwise" />
+            </button>
+            <label class="menu-field" title="Rotation">
+                <input id="rotation" class="menu-number" type="number" step="any" value="0" aria-label="Rotation" />
+                <span class="menu-unit">°</span>
+            </label>
+            <span class="menu-separator" aria-hidden="true"></span>
+            <button type="button" class="menu-item" data-action="zoom-out" title="Zoom out">
+                <img src="assets/zoom-out.svg" alt="Zoom out" />
+            </button>
+            <button type="button" class="menu-item" data-action="zoom-in" title="Zoom in">
+                <img src="assets/zoom-in.svg" alt="Zoom in" />
+            </button>
+            <label class="menu-field" title="Zoom">
+                <input id="zoom" class="menu-number" type="number" step="any" value="100" aria-label="Zoom" />
+                <span class="menu-unit">%</span>
+            </label>
+        </nav>
+        <main id="main">
+            <img id="image" class="loading" src="assets/loading.svg" alt="" draggable="false" />
+            <p id="message" class="message" hidden></p>
+        </main>
+    </body>
 </html>

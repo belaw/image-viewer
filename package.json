@@ -1,13 +1,27 @@
 {
   "name": "image-viewer",
-  "main": "main.js",
-  "version": "0.0.1",
+  "version": "0.1.0",
+  "description": "Minimal image viewer with zoom, pan and rotation. Runs as an Electron app or on GitHub Pages.",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
-  "dependencies": {
-    "electron": "^18.3.7"
+  "engines": {
+    "node": ">=22.12.0"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/chrome": "^0.3.9",
+    "electron": "^45.5.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1"
+  }
 }
