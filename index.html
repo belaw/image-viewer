@@ -216,42 +216,33 @@
         updateQueryParams();
     }
 
+    // Size of the axis-aligned bounding box of the image at scale 1 and its current rotation
+    function getRotatedBounds() {
+        const angleRad = viewParams.angle * (Math.PI / 180);
+        const s = Math.abs(Math.sin(angleRad));
+        const c = Math.abs(Math.cos(angleRad));
+        const w = viewParams.dimensions.x;
+        const h = viewParams.dimensions.y;
+        return {
+            x: w * c + h * s,
+            y: w * s + h * c
+        };
+    }
+
     function fitImage() {
-        const windowWidth = window.innerWidth;
-        const windowHeight = window.innerHeight;
-
-        const imageAspectRatio = viewParams.dimensions.x / viewParams.dimensions.y;
-        const windowAspectRatio = windowWidth / windowHeight;
-
-        if (imageAspectRatio > windowAspectRatio) { // fit to width
-            fitImageToWidth();
-        } else if (imageAspectRatio < windowAspectRatio) { // fit to height
-            fitImageToHeight();
-        }
+        const bounds = getRotatedBounds();
+        setScale(Math.min(window.innerWidth / bounds.x, window.innerHeight / bounds.y));
+        centerImage();
     }
 
     function fitImageToWidth() {
-        const windowWidth = window.innerWidth;
-
-        const imageAspectRatio = viewParams.dimensions.x / viewParams.dimensions.y;
-
-        setImageSize(windowWidth, windowWidth / imageAspectRatio);
-        viewParams.scale = windowWidth / viewParams.dimensions.x;
-
+        setScale(window.innerWidth / getRotatedBounds().x);
         centerImage();
-        updateStatus();
     }
 
     function fitImageToHeight() {
-        const windowHeight = window.innerHeight;
-
-        const imageAspectRatio = viewParams.dimensions.x / viewParams.dimensions.y;
-
-        setImageSize(windowHeight * imageAspectRatio, windowHeight);
-        viewParams.scale = windowHeight / viewParams.dimensions.y;
-
+        setScale(window.innerHeight / getRotatedBounds().y);
         centerImage();
-        updateStatus();
     }
 
     function updateQueryParams() {
