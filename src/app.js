@@ -287,14 +287,77 @@ function showMessage(text) {
     messageElm.hidden = false;
 }
 
-/** @param {string} src */
-function preloadImage(src) {
+/**
+ * @param {string} src
+ * @param {"anonymous" | null} [crossOrigin] request the image with CORS, so its pixels can be read on a canvas
+ * @returns {Promise<HTMLImageElement>}
+ */
+function preloadImage(src, crossOrigin = null) {
     return new Promise((resolve, reject) => {
         const image = new Image();
+        image.crossOrigin = crossOrigin;
         image.addEventListener("load", () => resolve(image));
         image.addEventListener("error", () => reject(new Error(`Could not load ${src}`)));
         image.src = src;
     });
+}
+
+/**
+ * Renders a square thumbnail of the image, letterboxed so it isn't distorted.
+ *
+ * @param {HTMLImageElement} image a loaded image
+ * @returns {string | null} a PNG data URL, or null if the image's pixels can't be read
+ */
+function makeThumbnail(image, size = 64) {
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (width === 0 || height === 0) return null; // e.g. SVG without intrinsic size
+
+    const scale = size / Math.max(width, height);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, (size - width * scale) / 2, (size - height * scale) / 2, width * scale, height * scale);
+    try {
+        return canvas.toDataURL("image/png");
+    } catch {
+        return null; // cross-origin image loaded without CORS: the canvas is tainted and can't be read
+    }
+}
+
+/** @param {string} href */
+function setFaviconHref(href) {
+    let link = /** @type {HTMLLinkElement | null} */ (document.querySelector('link[rel="icon"]'));
+    if (!link) {
+        link = document.createElement("link");
+        link.rel = "icon";
+        document.head.append(link);
+    }
+    link.href = href;
+}
+
+/**
+ * Sets the page favicon to a thumbnail of the image. For cross-origin images the pixels can only be read if
+ * the image is loaded with CORS, which many image hosts allow; until (or unless) that works, the image URL
+ * itself is used.
+ *
+ * @param {HTMLImageElement} image a loaded image
+ */
+async function setFavicon(image) {
+    const thumbnail = makeThumbnail(image);
+    if (thumbnail) {
+        setFaviconHref(thumbnail);
+        return;
+    }
+
+    setFaviconHref(image.src);
+    if (!/^https?:/.test(image.src)) return;
+    try {
+        const corsThumbnail = makeThumbnail(await preloadImage(image.src, "anonymous"));
+        if (corsThumbnail) setFaviconHref(corsThumbnail);
+    } catch {
+        // The host doesn't allow CORS; keep the image URL as the favicon.
+    }
 }
 
 /** Applies the view state stored in the URL (see buildQueryString), or fits the image if there is none. */
@@ -341,6 +404,7 @@ async function loadImage() {
     applyQueryParams();
 
     document.title = `${viewParams.dimensions.x}x${viewParams.dimensions.y} ${fileName}`;
+    setFavicon(image);
     imageLoaded = true;
 }
 
